@@ -7,6 +7,14 @@ const jwt = require("jsonwebtoken");
 const { Pool } = require("pg");
 const path = require("path");
 
+const {
+  validateRegister,
+  validateLogin,
+  validateTask
+} = require("./lib/validation");
+const { createRateLimiter } = require("./lib/rateLimit");
+const { checkJwtSecret, securityHeaders } = require("./lib/security");
+
 const app = express();
 
 const PORT = process.env.PORT || 3000;
@@ -23,6 +31,19 @@ if (missingEnv.length > 0) {
   process.exit(1);
 }
 
+const secretProblem = checkJwtSecret(
+  process.env.JWT_SECRET,
+  process.env.NODE_ENV
+);
+
+if (secretProblem) {
+  console.error(`ERRO: ${secretProblem}`);
+
+  process.exit(1);
+}
+
+const JWT_ALGORITHM = "HS256";
+
 const ALLOWED_PRIORITIES = ["low", "medium", "high"];
 
 function normalizePriority(priority) {
@@ -34,14 +55,37 @@ function normalizePriority(priority) {
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 
+  // Em produção usa SSL. Defina DATABASE_SSL_STRICT=true para também
+  // validar o certificado do banco (recomendado quando o provedor o permite).
   ssl:
     process.env.NODE_ENV === "production"
-      ? { rejectUnauthorized: false }
+      ? { rejectUnauthorized: process.env.DATABASE_SSL_STRICT === "true" }
       : false
 });
 
-app.use(cors());
-app.use(express.json());
+// Atrás do proxy do Render, para o IP real chegar ao limitador de tentativas.
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+
+app.use(securityHeaders);
+
+// O frontend é servido por este mesmo servidor, então CORS só é necessário
+// se outro site precisar chamar a API (defina CORS_ORIGIN nesse caso).
+if (process.env.CORS_ORIGIN) {
+  app.use(
+    cors({
+      origin: process.env.CORS_ORIGIN.split(",").map((item) => item.trim())
+    })
+  );
+}
+
+app.use(express.json({ limit: "20kb" }));
+
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
+});
 
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -70,7 +114,10 @@ function authenticateToken(req, res, next) {
   try {
     const user = jwt.verify(
       token,
-      process.env.JWT_SECRET
+      process.env.JWT_SECRET,
+      {
+        algorithms: [JWT_ALGORITHM]
+      }
     );
 
     req.user = user;
@@ -113,29 +160,21 @@ app.get("/api/health", async (req, res) => {
    REGISTER
 ========================= */
 
-app.post("/api/auth/register", async (req, res) => {
+app.post("/api/auth/register", authLimiter, async (req, res) => {
   try {
+    const { error, value } = validateRegister(req.body);
+
+    if (error) {
+      return res.status(400).json({
+        message: error
+      });
+    }
+
     const {
       name,
-      email,
+      email: normalizedEmail,
       password
-    } = req.body;
-
-    if (!name || !email || !password) {
-      return res.status(400).json({
-        message: "Preencha todos os campos."
-      });
-    }
-
-    if (password.length < 6) {
-      return res.status(400).json({
-        message: "A senha precisa ter pelo menos 6 caracteres."
-      });
-    }
-
-    const normalizedEmail = email
-      .trim()
-      .toLowerCase();
+    } = value;
 
     const existingUser = await pool.query(
       "SELECT id FROM users WHERE email = $1",
@@ -161,7 +200,7 @@ app.post("/api/auth/register", async (req, res) => {
       RETURNING id, name, email
       `,
       [
-        name.trim(),
+        name,
         normalizedEmail,
         passwordHash
       ]
@@ -176,6 +215,7 @@ app.post("/api/auth/register", async (req, res) => {
       },
       process.env.JWT_SECRET,
       {
+        algorithm: JWT_ALGORITHM,
         expiresIn: "7d"
       }
     );
@@ -200,22 +240,20 @@ app.post("/api/auth/register", async (req, res) => {
    LOGIN
 ========================= */
 
-app.post("/api/auth/login", async (req, res) => {
+app.post("/api/auth/login", authLimiter, async (req, res) => {
   try {
-    const {
-      email,
-      password
-    } = req.body;
+    const { error, value } = validateLogin(req.body);
 
-    if (!email || !password) {
+    if (error) {
       return res.status(400).json({
-        message: "Informe e-mail e senha."
+        message: error
       });
     }
 
-    const normalizedEmail = email
-      .trim()
-      .toLowerCase();
+    const {
+      email: normalizedEmail,
+      password
+    } = value;
 
     const result = await pool.query(
       `
@@ -257,6 +295,7 @@ app.post("/api/auth/login", async (req, res) => {
       },
       process.env.JWT_SECRET,
       {
+        algorithm: JWT_ALGORITHM,
         expiresIn: "7d"
       }
     );
@@ -387,21 +426,16 @@ app.post(
   authenticateToken,
   async (req, res) => {
     try {
-      const {
-        title,
-        description,
-        priority,
-        due_date
-      } = req.body;
+      const { error, value } = validateTask(req.body);
 
-      if (!title || !title.trim()) {
+      if (error) {
         return res.status(400).json({
-          message: "O título da tarefa é obrigatório."
+          message: error
         });
       }
 
       const finalPriority =
-        normalizePriority(priority);
+        normalizePriority(req.body.priority);
 
       const result = await pool.query(
         `
@@ -418,10 +452,10 @@ app.post(
         `,
         [
           req.user.id,
-          title.trim(),
-          description || "",
+          value.title,
+          value.description,
           finalPriority,
-          due_date || null
+          value.due_date
         ]
       );
 
@@ -450,16 +484,11 @@ app.put(
     try {
       const taskId = Number(req.params.id);
 
-      const {
-        title,
-        description,
-        priority,
-        due_date
-      } = req.body;
+      const { error, value } = validateTask(req.body);
 
-      if (!title || !title.trim()) {
+      if (error) {
         return res.status(400).json({
-          message: "O título é obrigatório."
+          message: error
         });
       }
 
@@ -478,10 +507,10 @@ app.put(
         RETURNING *
         `,
         [
-          title.trim(),
-          description || "",
-          normalizePriority(priority),
-          due_date || null,
+          value.title,
+          value.description,
+          normalizePriority(req.body.priority),
+          value.due_date,
           taskId,
           req.user.id
         ]
@@ -624,6 +653,31 @@ app.use((req, res) => {
       "index.html"
     )
   );
+});
+
+
+/* =========================
+   ERROR HANDLER
+========================= */
+
+app.use((error, req, res, next) => {
+  if (error.type === "entity.parse.failed") {
+    return res.status(400).json({
+      message: "JSON inválido."
+    });
+  }
+
+  if (error.type === "entity.too.large") {
+    return res.status(413).json({
+      message: "Requisição grande demais."
+    });
+  }
+
+  console.error(error);
+
+  res.status(500).json({
+    message: "Erro interno do servidor."
+  });
 });
 
 

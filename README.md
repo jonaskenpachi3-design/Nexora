@@ -96,6 +96,8 @@ PostgreSQL
 nexora/
 ├── db/
 │   └── schema.sql        # Tabelas users e tasks
+├── lib/                  # Validação, limite de tentativas e cabeçalhos de segurança
+├── test/                 # Testes automatizados (node:test)
 ├── public/               # Frontend estático
 │   ├── index.html
 │   ├── style.css
@@ -146,7 +148,11 @@ A aplicação sobe em `http://localhost:3000` (ou na porta definida em `PORT`). 
 | `DATABASE_URL` | Sim | String de conexão do PostgreSQL. |
 | `JWT_SECRET` | Sim | Chave usada para assinar os tokens. Use um valor longo e aleatório. |
 | `PORT` | Não | Porta do servidor. Padrão: `3000`. |
-| `NODE_ENV` | Não | Com `production`, a conexão com o banco usa SSL. |
+| `NODE_ENV` | Não | Com `production`, a conexão com o banco usa SSL e o `JWT_SECRET` precisa ter 32+ caracteres. |
+| `DATABASE_SSL_STRICT` | Não | Com `true`, valida também o certificado SSL do banco (em produção). |
+| `CORS_ORIGIN` | Não | Origens autorizadas a chamar a API de outro site, separadas por vírgula. Sem ela, só o próprio site acessa. |
+
+Para gerar um `JWT_SECRET` forte: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 
 ---
 
@@ -187,6 +193,11 @@ Corpo de `POST /api/tasks` e `PUT /api/tasks/:id`:
 - Sessão por token JWT assinado com `JWT_SECRET`.
 - Consultas SQL parametrizadas e sempre filtradas pelo `user_id` do token.
 - Conteúdo das tarefas é escapado antes de ser exibido no navegador.
+- Limite de 20 requisições por 15 minutos por IP nas rotas de login e cadastro.
+- Tokens aceitos apenas com o algoritmo `HS256`.
+- Entradas validadas no servidor (tipos, tamanhos, e-mail e datas reais).
+- Cabeçalhos de segurança, incluindo Content-Security-Policy e proteção contra clickjacking.
+- Em produção, o servidor recusa iniciar com `JWT_SECRET` fraco ou de exemplo.
 
 ---
 
@@ -201,9 +212,9 @@ Corpo de `POST /api/tasks` e `PUT /api/tasks/:id`:
 
 ## ⚠️ Limitações conhecidas
 
-- O projeto não possui testes automatizados.
+- Os testes automatizados cobrem validação, limite de tentativas e cabeçalhos; ainda não há testes de integração das rotas com o banco.
 - O token JWT fica no `localStorage` do navegador.
-- Não há limite de tentativas de login.
+- O limite de tentativas é guardado em memória, então vale para uma única instância do servidor.
 
 ---
 
