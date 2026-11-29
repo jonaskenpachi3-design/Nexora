@@ -97,7 +97,11 @@ nexora/
 ├── db/
 │   └── schema.sql        # Tabelas users e tasks
 ├── lib/                  # Validação, limite de tentativas e cabeçalhos de segurança
-├── test/                 # Testes automatizados (node:test)
+├── src/
+│   ├── app.js            # Monta o app Express (sem abrir porta)
+│   ├── middleware/       # Autenticação JWT e tratamento de erros
+│   └── routes/           # health, auth e tasks
+├── test/                 # Testes unitários e de integração (node:test)
 ├── public/               # Frontend estático
 │   ├── index.html
 │   ├── style.css
@@ -105,7 +109,7 @@ nexora/
 │   └── nexora-logo.png
 ├── .env.example
 ├── package.json
-└── server.js             # API e servidor de arquivos estáticos
+└── server.js             # Inicialização: variáveis de ambiente, banco e porta
 ```
 
 ---
@@ -212,7 +216,8 @@ Corpo de `POST /api/tasks` e `PUT /api/tasks/:id`:
 
 ## ⚠️ Limitações conhecidas
 
-- Os testes automatizados cobrem validação, limite de tentativas e cabeçalhos; ainda não há testes de integração das rotas com o banco.
+- Os testes de integração usam um banco falso em memória; não validam as consultas SQL contra um PostgreSQL real.
+- O frontend (`public/app.js`) ainda é um arquivo único.
 - O token JWT fica no `localStorage` do navegador.
 - O limite de tentativas é guardado em memória, então vale para uma única instância do servidor.
 

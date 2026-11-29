@@ -1,0 +1,66 @@
+"use strict";
+
+const path = require("path");
+const express = require("express");
+const cors = require("cors");
+
+const { securityHeaders } = require("../lib/security");
+const { createRateLimiter } = require("../lib/rateLimit");
+const { createAuthenticate } = require("./middleware/auth");
+const {
+  apiNotFound,
+  spaFallback,
+  errorHandler
+} = require("./middleware/errors");
+const { healthRoutes } = require("./routes/health");
+const { authRoutes } = require("./routes/auth");
+const { taskRoutes } = require("./routes/tasks");
+
+/**
+ * Monta o app Express sem abrir porta, para poder ser usado
+ * tanto pelo servidor real quanto pelos testes de integração.
+ */
+function createApp({ pool, jwtSecret, corsOrigin, authLimiter }) {
+  const app = express();
+
+  // Atrás do proxy do Render, para o IP real chegar ao limitador de tentativas.
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+
+  app.use(securityHeaders);
+
+  // O frontend é servido por este mesmo servidor, então CORS só é necessário
+  // se outro site precisar chamar a API (defina CORS_ORIGIN nesse caso).
+  if (corsOrigin) {
+    app.use(
+      cors({
+        origin: corsOrigin.split(",").map((item) => item.trim())
+      })
+    );
+  }
+
+  app.use(express.json({ limit: "20kb" }));
+  app.use(express.static(path.join(__dirname, "..", "public")));
+
+  const authenticate = createAuthenticate(jwtSecret);
+
+  const limiter =
+    authLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      message: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
+    });
+
+  app.use("/api", healthRoutes({ pool }));
+  app.use("/api", authRoutes({ pool, jwtSecret, authenticate, authLimiter: limiter }));
+  app.use("/api/tasks", taskRoutes({ pool, authenticate }));
+  app.use("/api", apiNotFound);
+
+  app.use(spaFallback);
+  app.use(errorHandler);
+
+  return app;
+}
+
+module.exports = { createApp };
