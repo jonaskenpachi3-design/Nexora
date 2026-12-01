@@ -1,6 +1,6 @@
 "use strict";
 
-import { request, getToken, clearToken } from "./api.js";
+import { request, getToken, setToken, clearToken } from "./api.js";
 import {
   setAuthMode,
   getInitials,
@@ -28,13 +28,13 @@ import {
   renderTasks,
   updateStats,
   updateCharts,
-  updateNotifications,
   getFilteredTasks
 } from "./render.js";
 import { updateCharts as updateChartsFn, destroyCharts } from "./charts.js";
 import {
   showToast,
   getNotifications,
+  updateNotifications,
   enableBrowserNotifications,
   sendBrowserNotifications
 } from "./notifications.js";
@@ -47,6 +47,13 @@ import {
 // Make functions globally available for inline handlers (if any remain)
 // and for modules that need them
 window.currentUser = null;
+
+// Expose key functions to window for E2E testing
+window.showApp = showApp;
+window.loadTasks = loadTasks;
+window.showAuth = showAuth;
+window.setAuthMode = setAuthMode;
+window.setToken = setToken;
 
 /* =========================
    AUTH EVENTS
@@ -165,3 +172,6 @@ async function handleDeleteTask(id) {
     showAuth();
   }
 })();
+
+// Signal that app is fully initialized for E2E tests
+window.appReady = true;

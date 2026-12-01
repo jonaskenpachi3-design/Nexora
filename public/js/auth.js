@@ -1,7 +1,6 @@
 "use strict";
 
 import { request, setToken, clearToken } from "./api.js";
-import { showApp, showAuth } from "./ui.js";
 import { loadTasks } from "./tasks.js";
 import { showToast } from "./notifications.js";
 

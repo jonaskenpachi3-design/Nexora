@@ -40,17 +40,27 @@ function createApp({ pool, jwtSecret, corsOrigin, authLimiter }) {
   }
 
   app.use(express.json({ limit: "20kb" }));
-  app.use(express.static(path.join(__dirname, "..", "public")));
+  // Serve static files with no-cache for ES modules and HTML to avoid browser caching issues in tests
+app.use(express.static(path.join(__dirname, "..", "public"), {
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('.js') || filePath.endsWith('.mjs') || filePath.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-store, must-revalidate');
+    }
+  }
+}));
 
   const authenticate = createAuthenticate(jwtSecret);
 
+  // Disable rate limiting in test environment
   const limiter =
     authLimiter ||
-    createRateLimiter({
-      windowMs: 15 * 60 * 1000,
-      max: 20,
-      message: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
-    });
+    (process.env.NODE_ENV === 'test'
+      ? (req, res, next) => next()
+      : createRateLimiter({
+          windowMs: 15 * 60 * 1000,
+          max: 20,
+          message: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
+        }));
 
   app.use("/api", healthRoutes({ pool }));
   app.use("/api", authRoutes({ pool, jwtSecret, authenticate, authLimiter: limiter }));

@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 import { getTasks } from "./tasks.js";
 import { showToast } from "./notifications.js";
@@ -9,10 +9,10 @@ const $ = (selector) => document.querySelector(selector);
 
 export function escapeHtml(value = "") {
   return String(value)
-    .replaceAll("&", "&")
-    .replaceAll("<", "<")
-    .replaceAll(">", ">")
-    .replaceAll('"', """)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
 }
 
@@ -155,3 +155,5 @@ export function updateStats() {
 
 // Re-export updateCharts from charts.js
 export { updateCharts };
+// Re-export updateNotifications from notifications.js (for backward compatibility with cached main.js)
+export { updateNotifications } from "./notifications.js";
