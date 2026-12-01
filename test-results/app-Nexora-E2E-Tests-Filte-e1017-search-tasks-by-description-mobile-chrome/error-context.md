@@ -6,8 +6,8 @@
 
 # Test info
 
-- Name: app.spec.js >> Nexora E2E Tests >> Task CRUD Operations >> should complete a task via drag and drop
-- Location: tests\e2e\app.spec.js:161:5
+- Name: app.spec.js >> Nexora E2E Tests >> Filters and Search >> should search tasks by description
+- Location: tests\e2e\app.spec.js:262:5
 
 # Error details
 
@@ -22,7 +22,7 @@ Timeout:  10000ms
 Call log:
   - Expect "toBeVisible" locator('#app-screen') with timeout 10000ms
   - waiting for locator('#app-screen')
-    23 × locator resolved to <section id="app-screen" class="app-screen hidden">…</section>
+    22 × locator resolved to <section id="app-screen" class="app-screen hidden">…</section>
        - unexpected value "hidden"
 
 ```

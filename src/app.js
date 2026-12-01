@@ -52,9 +52,11 @@ app.use(express.static(path.join(__dirname, "..", "public"), {
   const authenticate = createAuthenticate(jwtSecret);
 
   // Disable rate limiting in test environment
+  console.log('CREATEAPP: NODE_ENV =', process.env.NODE_ENV);
+  console.log('CREATEAPP: DISABLE_RATE_LIMIT =', process.env.DISABLE_RATE_LIMIT);
   const limiter =
     authLimiter ||
-    (process.env.NODE_ENV === 'test'
+    (process.env.NODE_ENV === 'test' || process.env.DISABLE_RATE_LIMIT === 'true'
       ? (req, res, next) => next()
       : createRateLimiter({
           windowMs: 15 * 60 * 1000,

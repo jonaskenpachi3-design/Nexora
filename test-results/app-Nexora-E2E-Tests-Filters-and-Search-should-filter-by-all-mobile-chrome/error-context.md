@@ -6,8 +6,8 @@
 
 # Test info
 
-- Name: app.spec.js >> Nexora E2E Tests >> Filters and Search >> should filter by high priority
-- Location: tests\e2e\app.spec.js:250:5
+- Name: app.spec.js >> Nexora E2E Tests >> Filters and Search >> should filter by all
+- Location: tests\e2e\app.spec.js:232:5
 
 # Error details
 
@@ -22,7 +22,7 @@ Timeout:  10000ms
 Call log:
   - Expect "toBeVisible" locator('#app-screen') with timeout 10000ms
   - waiting for locator('#app-screen')
-    23 × locator resolved to <section id="app-screen" class="app-screen hidden">…</section>
+    21 × locator resolved to <section id="app-screen" class="app-screen hidden">…</section>
        - unexpected value "hidden"
 
 ```

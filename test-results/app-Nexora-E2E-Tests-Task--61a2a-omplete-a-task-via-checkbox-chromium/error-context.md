@@ -12,103 +12,74 @@
 # Error details
 
 ```
-Error: expect(locator).toBeVisible() failed
+Error: expect(locator).toContainText(expected) failed
 
-Locator:  locator('#app-screen')
-Expected: visible
-Received: hidden
-Timeout:  10000ms
+Locator: locator('#done-list .task-card')
+Expected substring: "Task to Complete"
+Timeout: 5000ms
+Error: element(s) not found
 
 Call log:
-  - Expect "toBeVisible" locator('#app-screen') with timeout 10000ms
-  - waiting for locator('#app-screen')
-    23 × locator resolved to <section id="app-screen" class="app-screen hidden">…</section>
-       - unexpected value "hidden"
+  - Expect "toContainText" locator('#done-list .task-card') with timeout 5000ms
+  - waiting for locator('#done-list .task-card')
 
 ```
 
 ```yaml
-- status
+- status: Tarefa criada.
 - img "Nexora"
 - text: Nexora
-- paragraph: FULL-STACK PROJECT
-- heading "Organize seu trabalho." [level=1]
-- paragraph: Gerencie tarefas, prioridades e prazos em um único lugar.
-- button "Entrar"
-- button "Criar conta"
-- text: Nome
-- textbox "Nome":
-  - /placeholder: Seu nome
-- text: E-mail
-- textbox "E-mail":
-  - /placeholder: seu@email.com
-- text: Senha
-- textbox "Senha":
-  - /placeholder: Mínimo de 6 caracteres
-- button "Criar minha conta →"
+- button "Notificações": 🔔
+- strong: Test User 67ny4g
+- text: Online
+- button "Sair"
+- main:
+  - paragraph: SEU PAINEL
+  - heading "Olá, Test 👋" [level=2]
+  - paragraph: Acompanhe suas tarefas e mantenha o foco no que importa.
+  - button "+ Nova tarefa"
+  - article:
+    - text: ◈ Total de tarefas
+    - strong: "1"
+  - article:
+    - text: ◷ Pendentes
+    - strong: "1"
+  - article:
+    - text: ✓ Concluídas
+    - strong: "0"
+  - article:
+    - text: "! Alta prioridade"
+    - strong: "0"
+  - article:
+    - paragraph: DESEMPENHO
+    - heading "Status das tarefas" [level=3]
+    - text: Atualizado agora
+  - article:
+    - paragraph: PRIORIDADES
+    - heading "Distribuição" [level=3]
+    - text: Total
+  - searchbox "Pesquisar tarefas..."
+  - combobox:
+    - option "Todas" [selected]
+    - option "Pendentes"
+    - option "Concluídas"
+    - option "Alta prioridade"
+  - text: Pendentes Arraste tarefas para concluir 1
+  - article:
+    - text: ⋮⋮
+    - checkbox "Concluir tarefa" [checked]
+    - heading "Task to Complete" [level=3]
+    - paragraph: Sem descrição.
+    - text: Média Pendente
+    - button "Editar"
+    - button "Excluir"
+  - text: Concluídas Arraste tarefas para reabrir 0 Nenhuma tarefa concluída.
 ```
 
 # Test source
 
 ```ts
-  1   | import { test, expect } from '@playwright/test';
-  2   | 
-  3   | function generateTestUser() {
-  4   |   const timestamp = Date.now();
-  5   |   const random = Math.random().toString(36).substring(7);
-  6   |   return {
-  7   |     name: `Test User ${random}`,
-  8   |     email: `test-${timestamp}-${random}@example.com`,
-  9   |     password: 'password123'
-  10  |   };
-  11  | }
-  12  | 
-  13  | // Wait for the app to be fully initialized (ES modules loaded and event listeners attached)
-  14  | async function waitForAppReady(page) {
-  15  |   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  16  |   // Wait for login form to be visible (default state)
-  17  |   await expect(page.locator('#login-form')).toBeVisible();
-  18  |   // Note: appReady signal from main.js is not waited for due to browser ES module caching in tests.
-  19  |   // Tests use page.evaluate() to interact directly, bypassing the need for event listeners.
-  20  | }
-  21  | 
-  22  | async function registerAndLogin(page, user) {
-  23  |   await waitForAppReady(page);
-  24  |   // Wait for ES module to expose functions
-  25  |   await page.waitForFunction(() => typeof window.showApp === 'function', { timeout: 10000 });
-  26  | 
-  27  |   // Use evaluate to directly call setAuthMode since click might not trigger event listener in time
-  28  |   await page.evaluate(() => {
-  29  |     window.setAuthMode("register");
-  30  |   });
-  31  |   await expect(page.locator('#register-form')).toBeVisible();
-  32  | 
-  33  |   // Register via API and show app directly using exposed showApp
-  34  |   const result = await page.evaluate(async (userData) => {
-  35  |     const response = await fetch('/api/auth/register', {
-  36  |       method: 'POST',
-  37  |       headers: { 'Content-Type': 'application/json' },
-  38  |       body: JSON.stringify(userData)
-  39  |     });
-  40  |     const data = await response.json();
-  41  |     console.log('Register response:', data);
-  42  |     if (data.token) {
-  43  |       // Use exposed setToken function to properly set token in module
-  44  |       window.setToken(data.token);
-  45  |       // Use exposed showApp function
-  46  |       window.showApp(data.user);
-  47  |       // Trigger loadTasks to initialize the app
-  48  |       if (window.loadTasks) await window.loadTasks();
-  49  |       return { success: true, user: data.user };
-  50  |     }
-  51  |     return { success: false, data };
-  52  |   }, user);
-  53  | 
-  54  |   console.log('Evaluate result:', result);
-  55  | 
-  56  |   // Wait for app screen to appear
-> 57  |   await expect(page.locator('#app-screen')).toBeVisible({ timeout: 10000 });
-      |                                             ^ Error: expect(locator).toBeVisible() failed
+  57  |   await expect(page.locator('#app-screen')).toBeVisible({ timeout: 10000 });
   58  |   await expect(page.locator('#user-name')).toHaveText(user.name);
   59  | }
   60  | 
@@ -208,5 +179,106 @@ Call log:
   154 |       await page.click('#pending-list .check[data-action="toggle"]');
   155 | 
   156 |       // Should move to done list
-  157 |       await expect(page.locator('#done-list .task-card')).toContainText('Task to Complete');
+> 157 |       await expect(page.locator('#done-list .task-card')).toContainText('Task to Complete');
+      |                                                           ^ Error: expect(locator).toContainText(expected) failed
+  158 |       await expect(page.locator('#pending-list .task-card')).not.toContainText('Task to Complete');
+  159 |     });
+  160 | 
+  161 |     test('should complete a task via drag and drop', async ({ page }) => {
+  162 |       // Create a task
+  163 |       await page.click('#new-task-btn');
+  164 |       await page.fill('#task-title', 'Task to Drag');
+  165 |       await page.click('#task-form button[type="submit"]');
+  166 | 
+  167 |       // Drag from pending to done
+  168 |       const taskCard = page.locator('#pending-list .task-card').first();
+  169 |       const doneZone = page.locator('#done-list');
+  170 | 
+  171 |       await taskCard.dragTo(doneZone);
+  172 | 
+  173 |       // Should move to done list
+  174 |       await expect(page.locator('#done-list .task-card')).toContainText('Task to Drag');
+  175 |     });
+  176 | 
+  177 |     test('should reopen a completed task via drag and drop', async ({ page }) => {
+  178 |       // Create and complete a task
+  179 |       await page.click('#new-task-btn');
+  180 |       await page.fill('#task-title', 'Task to Reopen');
+  181 |       await page.click('#task-form button[type="submit"]');
+  182 |       await page.click('#pending-list .check[data-action="toggle"]');
+  183 | 
+  184 |       // Drag from done to pending
+  185 |       const taskCard = page.locator('#done-list .task-card').first();
+  186 |       const pendingZone = page.locator('#pending-list');
+  187 | 
+  188 |       await taskCard.dragTo(pendingZone);
+  189 | 
+  190 |       // Should move back to pending list
+  191 |       await expect(page.locator('#pending-list .task-card')).toContainText('Task to Reopen');
+  192 |     });
+  193 | 
+  194 |     test('should delete a task', async ({ page }) => {
+  195 |       // Create a task
+  196 |       await page.click('#new-task-btn');
+  197 |       await page.fill('#task-title', 'Task to Delete');
+  198 |       await page.click('#task-form button[type="submit"]');
+  199 | 
+  200 |       // Delete the task
+  201 |       page.on('dialog', dialog => dialog.accept());
+  202 |       await page.click('[data-action="delete"]');
+  203 | 
+  204 |       // Should be removed
+  205 |       await expect(page.locator('#pending-list .task-card')).not.toContainText('Task to Delete');
+  206 |     });
+  207 |   });
+  208 | 
+  209 |   test.describe('Filters and Search', () => {
+  210 |     test.beforeEach(async ({ page }) => {
+  211 |       const user = generateTestUser();
+  212 |       await registerAndLogin(page, user);
+  213 | 
+  214 |       // Create multiple tasks
+  215 |       const tasks = [
+  216 |         { title: 'High Priority Task', priority: 'high' },
+  217 |         { title: 'Medium Priority Task', priority: 'medium' },
+  218 |         { title: 'Low Priority Task', priority: 'low' },
+  219 |       ];
+  220 | 
+  221 |       for (const task of tasks) {
+  222 |         await page.click('#new-task-btn');
+  223 |         await page.fill('#task-title', task.title);
+  224 |         await page.selectOption('#task-priority', task.priority);
+  225 |         await page.click('#task-form button[type="submit"]');
+  226 |       }
+  227 | 
+  228 |       // Complete one task
+  229 |       await page.click('#pending-list .task-card:has-text("Medium Priority Task") .check');
+  230 |     });
+  231 | 
+  232 |     test('should filter by all', async ({ page }) => {
+  233 |       await page.selectOption('#filter-select', 'all');
+  234 |       await expect(page.locator('#pending-list .task-card')).toHaveCount(2);
+  235 |       await expect(page.locator('#done-list .task-card')).toHaveCount(1);
+  236 |     });
+  237 | 
+  238 |     test('should filter by pending', async ({ page }) => {
+  239 |       await page.selectOption('#filter-select', 'pending');
+  240 |       await expect(page.locator('#pending-list .task-card')).toHaveCount(2);
+  241 |       await expect(page.locator('#done-list .task-card')).toHaveCount(0);
+  242 |     });
+  243 | 
+  244 |     test('should filter by done', async ({ page }) => {
+  245 |       await page.selectOption('#filter-select', 'done');
+  246 |       await expect(page.locator('#pending-list .task-card')).toHaveCount(0);
+  247 |       await expect(page.locator('#done-list .task-card')).toHaveCount(1);
+  248 |     });
+  249 | 
+  250 |     test('should filter by high priority', async ({ page }) => {
+  251 |       await page.selectOption('#filter-select', 'high');
+  252 |       await expect(page.locator('#pending-list .task-card')).toHaveCount(1);
+  253 |       await expect(page.locator('#pending-list .task-card')).toContainText('High Priority Task');
+  254 |     });
+  255 | 
+  256 |     test('should search tasks by title', async ({ page }) => {
+  257 |       await page.fill('#search-input', 'High Priority');
 ```
