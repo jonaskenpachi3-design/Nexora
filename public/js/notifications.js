@@ -17,13 +17,18 @@ export function showToast(message) {
 export function getNotifications() {
   const notifications = [];
   const now = new Date();
-  const tomorrow = new Date(now);
+  // Use date-only comparison to avoid timezone issues
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
   getTasks().forEach(task => {
     if (task.completed || !task.due_date) return;
-    const due = new Date(`${String(task.due_date).slice(0, 10)}T23:59:59`);
-    if (due < now) {
+    // Parse due_date as date-only (YYYY-MM-DD) to avoid timezone issues
+    const dueStr = String(task.due_date).slice(0, 10);
+    const [year, month, day] = dueStr.split('-').map(Number);
+    const due = new Date(year, month - 1, day); // month is 0-indexed
+    if (due < today) {
       notifications.push({
         type: "danger",
         icon: "⚠",

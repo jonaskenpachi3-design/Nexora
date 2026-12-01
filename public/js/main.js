@@ -131,6 +131,7 @@ document.getElementById("app-screen")?.addEventListener("change", async event =>
   const input = event.target.closest('[data-action="toggle"]');
   if (!input) return;
   await toggleTask(Number(input.dataset.id));
+  await loadTasks();
 });
 
 /* NOTIFICATION UI */

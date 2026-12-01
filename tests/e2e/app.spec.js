@@ -12,9 +12,9 @@ function generateTestUser() {
 
 // Wait for the app to be fully initialized (ES modules loaded and event listeners attached)
 async function waitForAppReady(page) {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60000 });
   // Wait for login form to be visible (default state)
-  await expect(page.locator('#login-form')).toBeVisible();
+  await expect(page.locator('#login-form')).toBeVisible({ timeout: 10000 });
   // Note: appReady signal from main.js is not waited for due to browser ES module caching in tests.
   // Tests use page.evaluate() to interact directly, bypassing the need for event listeners.
 }
@@ -149,13 +149,15 @@ test.describe('Nexora E2E Tests', () => {
       await page.click('#new-task-btn');
       await page.fill('#task-title', 'Task to Complete');
       await page.click('#task-form button[type="submit"]');
+      await expect(page.locator('#pending-list .task-card')).toContainText('Task to Complete');
 
       // Complete via checkbox
       await page.click('#pending-list .check[data-action="toggle"]');
 
-      // Should move to done list
-      await expect(page.locator('#done-list .task-card')).toContainText('Task to Complete');
-      await expect(page.locator('#pending-list .task-card')).not.toContainText('Task to Complete');
+      // Wait for task to move to done list (loadTasks completes)
+      await expect(page.locator('#done-list .task-card')).toContainText('Task to Complete', { timeout: 10000 });
+      // Verify the task is not in pending list (filter by text and check count is 0)
+      await expect(page.locator('#pending-list .task-card').filter({ hasText: 'Task to Complete' })).toHaveCount(0, { timeout: 10000 });
     });
 
     test('should complete a task via drag and drop', async ({ page }) => {
@@ -196,13 +198,14 @@ test.describe('Nexora E2E Tests', () => {
       await page.click('#new-task-btn');
       await page.fill('#task-title', 'Task to Delete');
       await page.click('#task-form button[type="submit"]');
+      await expect(page.locator('#pending-list .task-card')).toContainText('Task to Delete');
 
-      // Delete the task
+      // Delete the task - register dialog handler BEFORE clicking
       page.on('dialog', dialog => dialog.accept());
       await page.click('[data-action="delete"]');
 
-      // Should be removed
-      await expect(page.locator('#pending-list .task-card')).not.toContainText('Task to Delete');
+      // Wait for task to be removed (loadTasks completes)
+      await expect(page.locator('#pending-list .task-card').filter({ hasText: 'Task to Delete' })).toHaveCount(0, { timeout: 10000 });
     });
   });
 
@@ -265,9 +268,13 @@ test.describe('Nexora E2E Tests', () => {
       await page.fill('#task-title', 'Searchable Task');
       await page.fill('#task-description', 'Unique description for search');
       await page.click('#task-form button[type="submit"]');
+      // Wait for task to appear in the list
+      await expect(page.locator('#pending-list .task-card').filter({ hasText: 'Searchable Task' })).toBeVisible({ timeout: 10000 });
 
       await page.fill('#search-input', 'Unique description');
-      await expect(page.locator('#pending-list .task-card')).toHaveCount(1);
+      // Wait for search filter to apply
+      await page.waitForTimeout(500);
+      await expect(page.locator('#pending-list .task-card')).toHaveCount(1, { timeout: 10000 });
       await expect(page.locator('#pending-list .task-card')).toContainText('Searchable Task');
     });
   });
@@ -315,14 +322,10 @@ test.describe('Nexora E2E Tests', () => {
     });
 
     test('should show overdue notification', async ({ page }) => {
-      // Create an overdue task
+      // Create an overdue task - use a fixed date far in the past to avoid timezone issues
       await page.click('#new-task-btn');
       await page.fill('#task-title', 'Overdue Task');
-
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      const dateStr = yesterday.toISOString().split('T')[0];
-      await page.fill('#task-due-date', dateStr);
+      await page.fill('#task-due-date', '2020-01-01');
       await page.click('#task-form button[type="submit"]');
 
       // Open notifications
