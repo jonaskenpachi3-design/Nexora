@@ -4,7 +4,13 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 
 const { validateRegister, validateLogin } = require("../../lib/validation");
-const { signToken } = require("../middleware/auth");
+const {
+  signToken,
+  setTokenCookie,
+  clearTokenCookie,
+  setCsrfCookie,
+  clearCsrfCookie
+} = require("../middleware/auth");
 
 function authRoutes({ pool, jwtSecret, authenticate, authLimiter }) {
   const router = express.Router();
@@ -44,10 +50,15 @@ function authRoutes({ pool, jwtSecret, authenticate, authLimiter }) {
       );
 
       const user = result.rows[0];
+      const token = signToken(user, jwtSecret);
+
+      // Set httpOnly cookie with token
+      setTokenCookie(res, token);
+      // Set CSRF cookie for double-submit pattern
+      setCsrfCookie(res);
 
       res.status(201).json({
         message: "Conta criada com sucesso.",
-        token: signToken(user, jwtSecret),
         user
       });
     } catch (error) {
@@ -102,9 +113,15 @@ function authRoutes({ pool, jwtSecret, authenticate, authLimiter }) {
         });
       }
 
+      const token = signToken(user, jwtSecret);
+
+      // Set httpOnly cookie with token
+      setTokenCookie(res, token);
+      // Set CSRF cookie for double-submit pattern
+      setCsrfCookie(res);
+
       res.json({
         message: "Login realizado com sucesso.",
-        token: signToken(user, jwtSecret),
         user: {
           id: user.id,
           name: user.name,
@@ -118,6 +135,13 @@ function authRoutes({ pool, jwtSecret, authenticate, authLimiter }) {
         message: "Erro ao fazer login."
       });
     }
+  });
+
+  /* LOGOUT */
+  router.post("/auth/logout", authenticate, (req, res) => {
+    clearTokenCookie(res);
+    clearCsrfCookie(res);
+    res.json({ message: "Você saiu da sua conta." });
   });
 
   /* CURRENT USER */

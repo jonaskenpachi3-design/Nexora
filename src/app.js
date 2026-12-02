@@ -3,10 +3,11 @@
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
 
 const { securityHeaders } = require("../lib/security");
 const { createRateLimiter } = require("../lib/rateLimit");
-const { createAuthenticate } = require("./middleware/auth");
+const { createAuthenticate, csrfProtection } = require("./middleware/auth");
 const {
   apiNotFound,
   spaFallback,
@@ -34,20 +35,23 @@ function createApp({ pool, jwtSecret, corsOrigin, authLimiter }) {
   if (corsOrigin) {
     app.use(
       cors({
-        origin: corsOrigin.split(",").map((item) => item.trim())
+        origin: corsOrigin.split(",").map((item) => item.trim()),
+        credentials: true // Allow cookies for cross-origin if needed
       })
     );
   }
 
   app.use(express.json({ limit: "20kb" }));
+  app.use(cookieParser()); // Parse cookies for httpOnly JWT token
+
   // Serve static files with no-cache for ES modules and HTML to avoid browser caching issues in tests
-app.use(express.static(path.join(__dirname, "..", "public"), {
-  setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.js') || filePath.endsWith('.mjs') || filePath.endsWith('.html')) {
-      res.setHeader('Cache-Control', 'no-store, must-revalidate');
+  app.use(express.static(path.join(__dirname, "..", "public"), {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.js') || filePath.endsWith('.mjs') || filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-store, must-revalidate');
+      }
     }
-  }
-}));
+  }));
 
   const authenticate = createAuthenticate(jwtSecret);
 
@@ -66,7 +70,8 @@ app.use(express.static(path.join(__dirname, "..", "public"), {
 
   app.use("/api", healthRoutes({ pool }));
   app.use("/api", authRoutes({ pool, jwtSecret, authenticate, authLimiter: limiter }));
-  app.use("/api/tasks", taskRoutes({ pool, authenticate }));
+  // Apply CSRF protection to task routes (state-changing operations)
+  app.use("/api/tasks", csrfProtection, taskRoutes({ pool, authenticate }));
   app.use("/api", apiNotFound);
 
   app.use(spaFallback);

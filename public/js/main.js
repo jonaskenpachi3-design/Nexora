@@ -1,6 +1,6 @@
 "use strict";
 
-import { request, getToken, setToken, clearToken } from "./api.js";
+import { request } from "./api.js";
 import {
   setAuthMode,
   getInitials,
@@ -53,7 +53,6 @@ window.showApp = showApp;
 window.loadTasks = loadTasks;
 window.showAuth = showAuth;
 window.setAuthMode = setAuthMode;
-window.setToken = setToken;
 
 /* =========================
    AUTH EVENTS
@@ -165,11 +164,11 @@ async function handleDeleteTask(id) {
 ========================= */
 
 (async function init() {
-  if (!getToken()) return;
+  // With httpOnly cookies, we can't check token in JS.
+  // Try to load user data; if unauthorized, show auth screen.
   try {
     await loadMe();
   } catch {
-    clearToken();
     showAuth();
   }
 })();

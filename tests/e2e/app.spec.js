@@ -30,19 +30,18 @@ async function registerAndLogin(page, user) {
   });
   await expect(page.locator('#register-form')).toBeVisible();
 
-  // Register via API and show app directly using exposed showApp
+  // Register via API - cookie is set automatically by server
   const result = await page.evaluate(async (userData) => {
     const response = await fetch('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify(userData)
     });
     const data = await response.json();
     console.log('Register response:', data);
-    if (data.token) {
-      // Use exposed setToken function to properly set token in module
-      window.setToken(data.token);
-      // Use exposed showApp function
+    if (data.user) {
+      // Use exposed showApp function (token is in httpOnly cookie)
       window.showApp(data.user);
       // Trigger loadTasks to initialize the app
       if (window.loadTasks) await window.loadTasks();

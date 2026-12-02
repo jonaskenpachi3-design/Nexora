@@ -1,6 +1,6 @@
 "use strict";
 
-import { request, setToken, clearToken } from "./api.js";
+import { request } from "./api.js";
 import { loadTasks } from "./tasks.js";
 import { showToast } from "./notifications.js";
 
@@ -39,7 +39,7 @@ export async function login(email, password) {
     method: "POST",
     body: JSON.stringify({ email, password })
   });
-  setToken(data.token);
+  // Token is set as httpOnly cookie by server
   showApp(data.user);
   await loadTasks();
   showToast("Login realizado.");
@@ -50,14 +50,19 @@ export async function register(name, email, password) {
     method: "POST",
     body: JSON.stringify({ name, email, password })
   });
-  setToken(data.token);
+  // Token is set as httpOnly cookie by server
   showApp(data.user);
   await loadTasks();
   showToast("Conta criada com sucesso.");
 }
 
-export function logout(showMessage = true) {
-  clearToken();
+export async function logout(showMessage = true) {
+  try {
+    await request("/auth/logout", { method: "POST" });
+  } catch (error) {
+    // Ignore logout errors, clear UI anyway
+    console.error("Logout error:", error);
+  }
   showAuth();
   if (showMessage) showToast("Você saiu da sua conta.");
 }

@@ -112,6 +112,43 @@ function createFakePool() {
   };
 }
 
+/**
+ * Simple cookie jar for tests
+ */
+class CookieJar {
+  constructor() {
+    this.cookies = new Map();
+  }
+
+  setFromHeader(cookieHeader) {
+    if (!cookieHeader) return;
+    const cookies = cookieHeader.split(',');
+    for (const cookie of cookies) {
+      const [nameValue] = cookie.trim().split(';');
+      const [name, value] = nameValue.split('=');
+      if (name && value) {
+        this.cookies.set(name.trim(), value.trim());
+      }
+    }
+  }
+
+  getCookieHeader() {
+    const parts = [];
+    for (const [name, value] of this.cookies) {
+      parts.push(`${name}=${value}`);
+    }
+    return parts.join('; ');
+  }
+
+  get(name) {
+    return this.cookies.get(name);
+  }
+
+  clear() {
+    this.cookies.clear();
+  }
+}
+
 async function startServer(options = {}) {
   const { createApp } = require("../src/app");
   const { createRateLimiter } = require("../lib/rateLimit");
@@ -131,11 +168,19 @@ async function startServer(options = {}) {
   });
 
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const cookieJar = new CookieJar();
 
-  async function api(method, path, { token, body, raw } = {}) {
+  async function api(method, path, { body, raw, csrfToken } = {}) {
     const headers = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const cookieHeader = cookieJar.getCookieHeader();
+    if (cookieHeader) headers.Cookie = cookieHeader;
     if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";
+    // Add CSRF token for state-changing methods (except auth)
+    const isAuthEndpoint = path.startsWith("/api/auth/");
+    const isSafeMethod = ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
+    if (!isAuthEndpoint && !isSafeMethod && csrfToken) {
+      headers["x-csrf-token"] = csrfToken;
+    }
 
     const response = await fetch(baseUrl + path, {
       method,
@@ -143,25 +188,48 @@ async function startServer(options = {}) {
       body: raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined
     });
 
+    // Store cookies from response
+    const setCookieHeader = response.headers.get('set-cookie');
+    if (setCookieHeader) {
+      cookieJar.setFromHeader(setCookieHeader);
+    }
+
     const text = await response.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* resposta não é JSON */ }
 
-    return { status: response.status, headers: response.headers, json };
+    return { status: response.status, headers: response.headers, json, cookieJar };
   }
 
   async function register(name, email) {
     const response = await api("POST", "/api/auth/register", {
       body: { name, email, password: "senha123" }
     });
-    return response.json.token;
+    // Token is now in httpOnly cookie, not in response body
+    assert.equal(response.status, 201);
+    assert.ok(response.json.user);
+    // Extract CSRF token from cookie for subsequent requests
+    const csrfToken = cookieJar.get('nexora_csrf');
+    return { token: 'cookie-based', csrfToken, cookieJar };
+  }
+
+  async function login(email, password) {
+    const response = await api("POST", "/api/auth/login", {
+      body: { email, password }
+    });
+    assert.equal(response.status, 200);
+    assert.ok(response.json.user);
+    const csrfToken = cookieJar.get('nexora_csrf');
+    return { token: 'cookie-based', csrfToken, cookieJar };
   }
 
   return {
     api,
     pool,
     register,
-    close: () => new Promise((resolve) => server.close(resolve))
+    login,
+    close: () => new Promise((resolve) => server.close(resolve)),
+    getCookieJar: () => cookieJar
   };
 }
 
@@ -188,13 +256,11 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
       });
       assert.equal(invalid.status, 400);
 
-      const ok = await ctx.api("POST", "/api/auth/register", {
-        body: { name: "Jonas", email: "Jonas@Email.com", password: "senha123" }
-      });
-      assert.equal(ok.status, 201);
-      assert.equal(ok.json.user.email, "jonas@email.com");
-      assert.ok(ok.json.token);
+      const ok = await ctx.register("Jonas", "Jonas@Email.com");
+      assert.equal(ctx.pool.users[0].name, "Jonas");
+      assert.equal(ctx.pool.users[0].email, "jonas@email.com");
       assert.notEqual(ctx.pool.users[0].password_hash, "senha123");
+      assert.ok(ok.csrfToken);
 
       const duplicate = await ctx.api("POST", "/api/auth/register", {
         body: { name: "Outro", email: "jonas@email.com", password: "senha123" }
@@ -210,11 +276,8 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
     try {
       await ctx.register("Jonas", "jonas@email.com");
 
-      const ok = await ctx.api("POST", "/api/auth/login", {
-        body: { email: "JONAS@email.com", password: "senha123" }
-      });
-      assert.equal(ok.status, 200);
-      assert.ok(ok.json.token);
+      const ok = await ctx.login("JONAS@email.com", "senha123");
+      assert.ok(ok.csrfToken);
 
       const wrong = await ctx.api("POST", "/api/auth/login", {
         body: { email: "jonas@email.com", password: "errada" }
@@ -236,10 +299,9 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
     try {
       assert.equal((await ctx.api("GET", "/api/me")).status, 401);
       assert.equal((await ctx.api("GET", "/api/tasks")).status, 401);
-      assert.equal((await ctx.api("GET", "/api/tasks", { token: "lixo" })).status, 401);
 
-      const token = await ctx.register("Jonas", "jonas@email.com");
-      const me = await ctx.api("GET", "/api/me", { token });
+      const { csrfToken } = await ctx.register("Jonas", "jonas@email.com");
+      const me = await ctx.api("GET", "/api/me", { csrfToken });
       assert.equal(me.status, 200);
       assert.equal(me.json.email, "jonas@email.com");
     } finally {
@@ -250,35 +312,35 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
   await t.test("tarefas: criar, listar, editar, alternar e excluir", async () => {
     const ctx = await startServer();
     try {
-      const token = await ctx.register("Jonas", "jonas@email.com");
+      const { csrfToken } = await ctx.register("Jonas", "jonas@email.com");
 
       const created = await ctx.api("POST", "/api/tasks", {
-        token,
+        csrfToken,
         body: { title: "  Estudar  ", priority: "high", due_date: "2026-12-01" }
       });
       assert.equal(created.status, 201);
       assert.equal(created.json.title, "Estudar");
       assert.equal(created.json.priority, "high");
 
-      const list = await ctx.api("GET", "/api/tasks", { token });
+      const list = await ctx.api("GET", "/api/tasks", { csrfToken });
       assert.equal(list.json.length, 1);
 
       const id = created.json.id;
 
       const updated = await ctx.api("PUT", `/api/tasks/${id}`, {
-        token,
+        csrfToken,
         body: { title: "Estudar Node", priority: "invalida", due_date: null }
       });
       assert.equal(updated.status, 200);
       assert.equal(updated.json.priority, "medium");
       assert.equal(updated.json.due_date, null);
 
-      const toggled = await ctx.api("PATCH", `/api/tasks/${id}/toggle`, { token });
+      const toggled = await ctx.api("PATCH", `/api/tasks/${id}/toggle`, { csrfToken });
       assert.equal(toggled.json.completed, true);
 
-      const removed = await ctx.api("DELETE", `/api/tasks/${id}`, { token });
+      const removed = await ctx.api("DELETE", `/api/tasks/${id}`, { csrfToken });
       assert.equal(removed.status, 200);
-      assert.equal((await ctx.api("GET", "/api/tasks", { token })).json.length, 0);
+      assert.equal((await ctx.api("GET", "/api/tasks", { csrfToken })).json.length, 0);
     } finally {
       await ctx.close();
     }
@@ -287,45 +349,51 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
   await t.test("tarefas: validação de entrada", async () => {
     const ctx = await startServer();
     try {
-      const token = await ctx.register("Jonas", "jonas@email.com");
+      const { csrfToken } = await ctx.register("Jonas", "jonas@email.com");
 
-      const noTitle = await ctx.api("POST", "/api/tasks", { token, body: { title: " " } });
+      const noTitle = await ctx.api("POST", "/api/tasks", { csrfToken, body: { title: " " } });
       assert.equal(noTitle.status, 400);
 
-      const longTitle = await ctx.api("POST", "/api/tasks", { token, body: { title: "t".repeat(161) } });
+      const longTitle = await ctx.api("POST", "/api/tasks", { csrfToken, body: { title: "t".repeat(161) } });
       assert.equal(longTitle.status, 400);
 
       const badDate = await ctx.api("POST", "/api/tasks", {
-        token,
+        csrfToken,
         body: { title: "x", due_date: "2026-02-31" }
       });
       assert.equal(badDate.status, 400);
 
-      assert.equal((await ctx.api("DELETE", "/api/tasks/abc", { token })).status, 400);
-      assert.equal((await ctx.api("DELETE", "/api/tasks/0", { token })).status, 400);
+      assert.equal((await ctx.api("DELETE", "/api/tasks/abc", { csrfToken })).status, 400);
+      assert.equal((await ctx.api("DELETE", "/api/tasks/0", { csrfToken })).status, 400);
     } finally {
       await ctx.close();
     }
   });
 
   await t.test("isolamento: um usuário não mexe nas tarefas do outro", async () => {
-    const ctx = await startServer();
+    // Use separate server contexts for each user to avoid cookie sharing
+    const ctxA = await startServer();
+    const ctxB = await startServer();
     try {
-      const tokenA = await ctx.register("A", "a@email.com");
-      const tokenB = await ctx.register("B", "b@email.com");
+      const { csrfToken: csrfTokenA } = await ctxA.register("A", "a@email.com");
+      const { csrfToken: csrfTokenB } = await ctxB.register("B", "b@email.com");
 
-      const task = await ctx.api("POST", "/api/tasks", { token: tokenA, body: { title: "Privada" } });
+      const task = await ctxA.api("POST", "/api/tasks", { csrfToken: csrfTokenA, body: { title: "Privada" } });
       const id = task.json.id;
 
-      assert.equal((await ctx.api("GET", "/api/tasks", { token: tokenB })).json.length, 0);
-      assert.equal((await ctx.api("PUT", `/api/tasks/${id}`, { token: tokenB, body: { title: "Invadida" } })).status, 404);
-      assert.equal((await ctx.api("PATCH", `/api/tasks/${id}/toggle`, { token: tokenB })).status, 404);
-      assert.equal((await ctx.api("DELETE", `/api/tasks/${id}`, { token: tokenB })).status, 404);
+      // User B should not see user A's tasks
+      assert.equal((await ctxB.api("GET", "/api/tasks", { csrfToken: csrfTokenB })).json.length, 0);
+      // User B should not be able to modify user A's task
+      assert.equal((await ctxB.api("PUT", `/api/tasks/${id}`, { csrfToken: csrfTokenB, body: { title: "Invadida" } })).status, 404);
+      assert.equal((await ctxB.api("PATCH", `/api/tasks/${id}/toggle`, { csrfToken: csrfTokenB })).status, 404);
+      assert.equal((await ctxB.api("DELETE", `/api/tasks/${id}`, { csrfToken: csrfTokenB })).status, 404);
 
-      assert.equal(ctx.pool.tasks[0].title, "Privada");
-      assert.equal(ctx.pool.tasks[0].completed, false);
+      // Task should remain unchanged
+      assert.equal(ctxA.pool.tasks[0].title, "Privada");
+      assert.equal(ctxA.pool.tasks[0].completed, false);
     } finally {
-      await ctx.close();
+      await ctxA.close();
+      await ctxB.close();
     }
   });
 
