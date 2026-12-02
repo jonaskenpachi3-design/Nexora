@@ -79,11 +79,12 @@ PostgreSQL
 
 | Camada | Tecnologias |
 | --- | --- |
-| Frontend | HTML5, CSS3, JavaScript, [Chart.js](https://www.chartjs.org/) (via CDN) |
+| Frontend | HTML5, CSS3, JavaScript (ES Modules), [Chart.js](https://www.chartjs.org/) (local, sem CDN) |
 | Backend | Node.js, Express 5, API REST |
 | Autenticação | `jsonwebtoken`, `bcryptjs` |
 | Banco de dados | PostgreSQL, `pg` (node-postgres) |
 | Hospedagem | Render |
+| Testes | `node:test` (unit/integração), Playwright (E2E) |
 
 ---
 
@@ -204,19 +205,40 @@ Corpo de `POST /api/tasks` e `PUT /api/tasks/:id`:
 
 ## ☁️ Deploy
 
-1. Crie um banco PostgreSQL e aplique o `db/schema.sql`.
+### Render (recomendado)
+
+1. Crie um banco PostgreSQL no Render (ou use provedor externo) e aplique o `db/schema.sql`.
 2. Crie um *Web Service* no [Render](https://render.com/) apontando para este repositório.
 3. Comando de build: `npm install`. Comando de start: `npm start`.
-4. Defina `NODE_ENV=production`, `DATABASE_URL` e `JWT_SECRET`.
+4. Configure as variáveis de ambiente:
+
+| Variável | Valor recomendado |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | *string de conexão do PostgreSQL* |
+| `JWT_SECRET` | *chave aleatória com 48+ chars (ex: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`)* |
+| `DATABASE_SSL_STRICT` | `true` (se provedor permitir validação de certificado) |
+| `CORS_ORIGIN` | *apenas se outro site precisar chamar a API* |
+
+5. O servidor validará automaticamente: JWT_SECRET forte (32+ chars), SSL no banco, headers de segurança (HSTS, CSP, etc.).
+
+**Demonstração online:** <https://nexora-3gl1.onrender.com/>
+
+### Checklist de produção
+
+- [ ] `JWT_SECRET` ≥ 32 caracteres, gerado aleatoriamente
+- [ ] `NODE_ENV=production`
+- [ ] `DATABASE_SSL_STRICT=true` (se provedor permitir)
+- [ ] `CORS_ORIGIN` definido apenas se necessário
+- [ ] `/api/health` responde `{"status":"ok","database":"connected"}`
+- [ ] Login, cadastro e criação de tarefa funcionando em produção
 
 ---
 
 ## ⚠️ Limitações conhecidas
 
-- Os testes de integração usam um banco falso em memória; não validam as consultas SQL contra um PostgreSQL real.
-- O frontend (`public/app.js`) ainda é um arquivo único.
-- O token JWT fica no `localStorage` do navegador.
-- O limite de tentativas é guardado em memória, então vale para uma única instância do servidor.
+- O limite de tentativas (rate limiting) é guardado em memória, então vale para uma única instância do servidor (não escala horizontalmente sem Redis).
+- O frontend usa ES Modules, mas ainda não foi feito o redesign visual completo (Issue #4).
 
 ---
 
