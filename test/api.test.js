@@ -1,7 +1,8 @@
 /**
  * Testes de integração da API.
- * Usam o app real (Express, bcrypt, JWT) com um "banco" falso em memória,
- * então não precisam de PostgreSQL. Rodam com `npm test` após `npm install`.
+ * Usam o app real (Express, bcrypt, JWT) com PostgreSQL real (se DATABASE_URL definido)
+ * ou um "banco" falso em memória (fallback para desenvolvimento sem Docker/PostgreSQL).
+ * Rodam com `npm test` após `npm install`.
  */
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -67,6 +68,10 @@ function createFakePool() {
         return { rows: tasks.filter((t) => t.user_id === params[0]) };
       }
 
+      if (sql.startsWith("SELECT id FROM tasks WHERE user_id")) {
+        return { rows: tasks.filter((t) => t.user_id === params[0]).map(t => ({ id: t.id })) };
+      }
+
       if (sql.startsWith("INSERT INTO tasks")) {
         const task = {
           id: taskSeq++,
@@ -107,7 +112,92 @@ function createFakePool() {
         return { rows: [{ id: removed.id }] };
       }
 
+      // Query for isolation test: get task by ID with user email join
+      if (sql.startsWith("SELECT title, completed FROM tasks WHERE id") && sql.includes("user_id = (SELECT id FROM users WHERE email")) {
+        const taskId = params[0];
+        const email = params[1];
+        const user = users.find(u => u.email === email);
+        if (!user) return { rows: [] };
+        const task = tasks.find(t => t.id === taskId && t.user_id === user.id);
+        if (!task) return { rows: [] };
+        return { rows: [{ title: task.title, completed: task.completed }] };
+      }
+
+      // DELETE FROM users (for CASCADE test) - also deletes associated tasks
+      if (sql.startsWith("DELETE FROM users WHERE id")) {
+        const userId = params[0];
+        // Delete tasks for this user (simulating ON DELETE CASCADE)
+        const userTaskIndices = [];
+        tasks.forEach((t, i) => { if (t.user_id === userId) userTaskIndices.push(i); });
+        userTaskIndices.reverse().forEach(i => tasks.splice(i, 1));
+        // Delete user
+        const userIndex = users.findIndex(u => u.id === userId);
+        if (userIndex !== -1) users.splice(userIndex, 1);
+        return { rows: [] };
+      }
+
       throw new Error(`Consulta não prevista no teste: ${sql}`);
+    },
+
+    // Helper para testes - funciona em ambos os pools
+    async getUserByEmail(email) {
+      const result = await this.query(
+        "SELECT id, name, email, password_hash FROM users WHERE email = $1",
+        [email]
+      );
+      return result.rows[0] || null;
+    }
+  };
+}
+
+/**
+ * Cria um pool PostgreSQL real para testes quando DATABASE_URL está definido.
+ * Inclui helper para limpar tabelas entre testes.
+ */
+async function createRealPool() {
+  const { Pool } = require("pg");
+
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    return null;
+  }
+
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    max: 5,
+    idleTimeoutMillis: 10000,
+  });
+
+  // Testar conexão
+  try {
+    await pool.query("SELECT 1");
+  } catch (error) {
+    await pool.end();
+    throw new Error(`Falha ao conectar no PostgreSQL: ${error.message}`);
+  }
+
+  return {
+    pool,
+    async query(rawSql, params = []) {
+      return pool.query(rawSql, params);
+    },
+    async cleanTables() {
+      await pool.query("DELETE FROM tasks");
+      await pool.query("DELETE FROM users");
+      // Reset sequences
+      await pool.query("ALTER SEQUENCE users_id_seq RESTART WITH 1");
+      await pool.query("ALTER SEQUENCE tasks_id_seq RESTART WITH 1");
+    },
+    async close() {
+      await pool.end();
+    },
+    // Helper para testes - funciona em ambos os pools
+    async getUserByEmail(email) {
+      const result = await pool.query(
+        "SELECT id, name, email, password_hash FROM users WHERE email = $1",
+        [email]
+      );
+      return result.rows[0] || null;
     }
   };
 }
@@ -153,7 +243,14 @@ async function startServer(options = {}) {
   const { createApp } = require("../src/app");
   const { createRateLimiter } = require("../lib/rateLimit");
 
-  const pool = createFakePool();
+  // Usar pool real se DATABASE_URL estiver definida, senão fake pool
+  const realPool = await createRealPool();
+  const pool = realPool || createFakePool();
+
+  // Limpar tabelas entre testes quando usando pool real
+  if (realPool) {
+    await realPool.cleanTables();
+  }
 
   const app = createApp({
     pool,
@@ -228,7 +325,12 @@ async function startServer(options = {}) {
     pool,
     register,
     login,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: async () => {
+      await new Promise((resolve) => server.close(resolve));
+      if (realPool) {
+        await realPool.close();
+      }
+    },
     getCookieJar: () => cookieJar
   };
 }
@@ -257,9 +359,11 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
       assert.equal(invalid.status, 400);
 
       const ok = await ctx.register("Jonas", "Jonas@Email.com");
-      assert.equal(ctx.pool.users[0].name, "Jonas");
-      assert.equal(ctx.pool.users[0].email, "jonas@email.com");
-      assert.notEqual(ctx.pool.users[0].password_hash, "senha123");
+      const user = await ctx.pool.getUserByEmail("jonas@email.com");
+      assert.ok(user);
+      assert.equal(user.name, "Jonas");
+      assert.equal(user.email, "jonas@email.com");
+      assert.notEqual(user.password_hash, "senha123");
       assert.ok(ok.csrfToken);
 
       const duplicate = await ctx.api("POST", "/api/auth/register", {
@@ -388,12 +492,56 @@ test("API de integração", { skip: !hasDependencies && "dependências não inst
       assert.equal((await ctxB.api("PATCH", `/api/tasks/${id}/toggle`, { csrfToken: csrfTokenB })).status, 404);
       assert.equal((await ctxB.api("DELETE", `/api/tasks/${id}`, { csrfToken: csrfTokenB })).status, 404);
 
-      // Task should remain unchanged
-      assert.equal(ctxA.pool.tasks[0].title, "Privada");
-      assert.equal(ctxA.pool.tasks[0].completed, false);
+      // Task should remain unchanged (use helper that works with both pools)
+      const taskA = await ctxA.pool.query(
+        "SELECT title, completed FROM tasks WHERE id = $1 AND user_id = (SELECT id FROM users WHERE email = $2)",
+        [id, "a@email.com"]
+      );
+      assert.equal(taskA.rows[0].title, "Privada");
+      assert.equal(taskA.rows[0].completed, false);
     } finally {
       await ctxA.close();
       await ctxB.close();
+    }
+  });
+
+  await t.test("ON DELETE CASCADE: excluir usuário apaga suas tarefas", async () => {
+    const ctx = await startServer();
+    try {
+      const { csrfToken } = await ctx.register("User With Tasks", "userwithtasks@email.com");
+
+      // Create multiple tasks
+      const task1 = await ctx.api("POST", "/api/tasks", { csrfToken, body: { title: "Task 1" } });
+      const task2 = await ctx.api("POST", "/api/tasks", { csrfToken, body: { title: "Task 2" } });
+      const task3 = await ctx.api("POST", "/api/tasks", { csrfToken, body: { title: "Task 3" } });
+
+      assert.equal(task1.status, 201);
+      assert.equal(task2.status, 201);
+      assert.equal(task3.status, 201);
+
+      // Verify tasks exist
+      const tasksBefore = await ctx.api("GET", "/api/tasks", { csrfToken });
+      assert.equal(tasksBefore.json.length, 3);
+
+      // Get user ID
+      const user = await ctx.pool.getUserByEmail("userwithtasks@email.com");
+      assert.ok(user);
+      const userId = user.id;
+
+      // Delete user directly from database (simulating CASCADE)
+      await ctx.pool.query("DELETE FROM users WHERE id = $1", [userId]);
+
+      // Tasks should be deleted due to ON DELETE CASCADE
+      const tasksAfter = await ctx.pool.query(
+        "SELECT id FROM tasks WHERE user_id = $1",
+        [userId]
+      );
+      assert.equal(tasksAfter.rows.length, 0);
+
+      // Also verify API returns empty (though user is gone, so auth would fail)
+      // The key assertion is that tasks are gone from DB
+    } finally {
+      await ctx.close();
     }
   });
 
