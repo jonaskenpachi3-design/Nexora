@@ -150,8 +150,8 @@ test.describe('Nexora E2E Tests', () => {
       await page.click('#task-form button[type="submit"]');
       await expect(page.locator('#pending-list .task-card')).toContainText('Task to Complete');
 
-      // Complete via checkbox
-      await page.click('#pending-list .check[data-action="toggle"]');
+      // Complete via checkbox (click the label which contains the custom checkbox)
+      await page.click('#pending-list .checkbox-wrapper[data-action="toggle"]');
 
       // Wait for task to move to done list (loadTasks completes)
       await expect(page.locator('#done-list .task-card')).toContainText('Task to Complete', { timeout: 10000 });
@@ -180,7 +180,7 @@ test.describe('Nexora E2E Tests', () => {
       await page.click('#new-task-btn');
       await page.fill('#task-title', 'Task to Reopen');
       await page.click('#task-form button[type="submit"]');
-      await page.click('#pending-list .check[data-action="toggle"]');
+      await page.click('#pending-list .checkbox-wrapper[data-action="toggle"]');
 
       // Drag from done to pending
       const taskCard = page.locator('#done-list .task-card').first();
@@ -228,7 +228,7 @@ test.describe('Nexora E2E Tests', () => {
       }
 
       // Complete one task
-      await page.click('#pending-list .task-card:has-text("Medium Priority Task") .check');
+      await page.click('#pending-list .task-card:has-text("Medium Priority Task") .checkbox-wrapper');
     });
 
     test('should filter by all', async ({ page }) => {
@@ -302,6 +302,14 @@ test.describe('Nexora E2E Tests', () => {
     });
 
     test('should render charts', async ({ page }) => {
+      // Create a task so charts have data
+      await page.click('#new-task-btn');
+      await page.fill('#task-title', 'Chart Task');
+      await page.selectOption('#task-priority', 'high');
+      await page.click('#task-form button[type="submit"]');
+      // Wait for task to appear and charts to update
+      await expect(page.locator('#pending-list .task-card')).toContainText('Chart Task');
+
       // Charts should be present (canvas elements)
       await expect(page.locator('#status-chart')).toBeVisible();
       await expect(page.locator('#priority-chart')).toBeVisible();
@@ -356,7 +364,7 @@ test.describe('Nexora E2E Tests', () => {
       await page.selectOption('#task-priority', 'medium');
       await page.click('#task-form button[type="submit"]');
 
-      await page.click('#pending-list .task-card:first-child .check');
+      await page.click('#pending-list .task-card:first-child .checkbox-wrapper');
 
       await page.screenshot({ path: 'tests/e2e/screenshots/dashboard-screen.png', fullPage: true });
     });
