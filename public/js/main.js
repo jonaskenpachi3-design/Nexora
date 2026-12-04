@@ -44,6 +44,7 @@ import {
   closeTaskDialog,
   handleTaskSubmit
 } from "./dialog.js";
+import { initCalendar } from "./calendar.js";
 
 // Make functions globally available for inline handlers (if any remain)
 // and for modules that need them
@@ -269,6 +270,7 @@ async function handleDeleteTask(id) {
 (async function init() {
   // Initialize theme first
   initTheme();
+  initCalendar();
 
   // With httpOnly cookies, we can't check token in JS.
   // Try to load user data; if unauthorized, show auth screen.

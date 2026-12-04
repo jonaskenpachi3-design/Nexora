@@ -4,6 +4,7 @@ import { getTasks } from "./tasks.js";
 import { showToast } from "./notifications.js";
 import { updateCharts } from "./charts.js";
 import { setupDragAndDrop } from "./drag-drop.js";
+import { renderCalendar } from "./calendar.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -211,6 +212,7 @@ export function renderTasks() {
   if (emptyState) emptyState.classList.toggle("hidden", visible.length !== 0);
 
   setupDragAndDrop();
+  renderCalendar();
 }
 
 /**
