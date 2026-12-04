@@ -70,7 +70,9 @@ PostgreSQL
 - **Quadro:** colunas de pendentes e concluídas, com arrastar e soltar para concluir ou reabrir uma tarefa.
 - **Busca e filtros:** busca por título e descrição; filtro por todas, pendentes, concluídas ou prioridade alta.
 - **Dashboard:** contadores e gráficos (status e prioridade) com Chart.js.
-- **Avisos:** tarefas atrasadas ou com prazo próximo aparecem no painel de notificações, com opção de notificações do navegador.
+- **Calendário:** visão mensal com as tarefas nos dias de vencimento (respeita busca e filtros). Clique num dia para ver as tarefas dele ou criar uma nova já com aquela data. A escolha entre Lista e Calendário fica salva no navegador.
+- **Avisos:** tarefas atrasadas ou com prazo hoje/amanhã aparecem no painel de notificações.
+- **Notificações do navegador:** depois de clicar em *Ativar* no painel, o navegador avisa sobre tarefas atrasadas, que vencem hoje ou amanhã. Funciona também em `localhost`. Cada aviso aparece uma vez por dia, e o botão permite pausar e retomar. Os avisos só chegam com o Nexora aberto em alguma aba do navegador (não há envio em segundo plano com o navegador fechado).
 - **Dados isolados:** cada usuário só enxerga e altera as próprias tarefas.
 
 ---
